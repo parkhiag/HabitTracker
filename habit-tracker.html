@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Habit Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dexie/3.2.4/dexie.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f0f0ef;
+    --surface: #ffffff;
+    --border: #e2e2e0;
+    --text-primary: #1a1a1a;
+    --text-secondary: #888;
+    --text-muted: #bbb;
+    --today-green: #3a7d44;
+    --cell-w: 52px;
+    --cell-h: 36px;
+    --left-panel: 190px;
+    --stats-panel: 210px;
+    --row-h: 40px;
+    --header-h: 48px;
+    --topbar-h: 44px;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text-primary);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    font-size: 13px;
+  }
+
+  /* TOP BAR */
+  #topbar {
+    height: var(--topbar-h);
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    flex-shrink: 0;
+    z-index: 100;
+  }
+  #app-name {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.3px;
+    color: var(--text-primary);
+  }
+  #topbar-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .nav-btn {
+    width: 28px; height: 28px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--text-secondary);
+    font-size: 14px;
+    transition: background 0.15s;
+  }
+  .nav-btn:hover { background: var(--bg); }
+  .toggle-wrap {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; color: var(--text-secondary);
+  }
+  .toggle {
+    width: 32px; height: 17px;
+    background: #ccc;
+    border-radius: 9px;
+    cursor: pointer;
+    position: relative;
+    transition: background 0.2s;
+  }
+  .toggle.on { background: var(--today-green); }
+  .toggle::after {
+    content: '';
+    position: absolute;
+    width: 13px; height: 13px;
+    background: white;
+    border-radius: 50%;
+    top: 2px; left: 2px;
+    transition: transform 0.2s;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+  }
+  .toggle.on::after { transform: translateX(15px); }
+
+  /* MAIN LAYOUT */
+  #main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* LEFT PANEL */
+  #left-panel {
+    width: var(--left-panel);
+    flex-shrink: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #left-header {
+    height: var(--header-h);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    flex-shrink: 0;
+  }
+  #left-header span {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-secondary);
+  }
+  #habits-list {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  #habits-list::-webkit-scrollbar { width: 3px; }
+  #habits-list::-webkit-scrollbar-thumb { background: #ddd; border-radius: 2px; }
+
+  .habit-row-left {
+    display: flex;
+    align-items: center;
+    height: var(--row-h);
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.12s;
+    position: relative;
+  }
+  .habit-row-left:hover { background: #fafafa; }
+  .habit-row-left.selected { background: #f5f5f4; }
+
+  .color-strip {
+    width: 6px;
+    height: 100%;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .color-strip-seg {
+    flex: 1;
+  }
+
+  .habit-name {
+    flex: 1;
+    padding: 0 10px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .habit-actions {
+    display: none;
+    gap: 2px;
+    padding-right: 6px;
+  }
+  .habit-row-left:hover .habit-actions { display: flex; }
+  .hab-btn {
+    width: 20px; height: 20px;
+    border: none;
+    background: none;
+    cursor: pointer;
+    border-radius: 4px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.12s;
+  }
+  .hab-btn:hover { background: var(--border); }
+
+  /* Bottom totals row in left panel */
+  #totals-label {
+    height: 32px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    flex-shrink: 0;
+    background: var(--bg);
+  }
+  #totals-label span {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--text-muted);
+  }
+
+  #add-habit-btn {
+    height: 38px;
+    border-top: 1px solid var(--border);
+    background: none;
+    border-left: none; border-right: none; border-bottom: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 6px;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    transition: background 0.12s, color 0.12s;
+    width: 100%;
+    text-align: left;
+    flex-shrink: 0;
+  }
+  #add-habit-btn:hover { background: #f7f7f6; color: var(--text-primary); }
+  #add-habit-btn .plus { font-size: 16px; font-weight: 300; line-height: 1; }
+
+  /* CENTER GRID */
+  #center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-width: 0;
+  }
+  #grid-scroll {
+    flex: 1;
+    overflow-x: auto;
+    overflow-y: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  #grid-scroll::-webkit-scrollbar { height: 4px; }
+  #grid-scroll::-webkit-scrollbar-thumb { background: #ddd; border-radius: 2px; }
+
+  #grid-inner {
+    display: flex;
+    flex-direction: column;
+    min-width: max-content;
+  }
+
+  /* DATE HEADER */
+  #date-header {
+    height: var(--header-h);
+    display: flex;
+    align-items: flex-end;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .date-col {
+    width: var(--cell-w);
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 1px;
+    position: relative;
+  }
+  .date-month {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+  .date-day {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1;
+  }
+  .date-dow {
+    font-size: 9px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+  .date-col.today .date-day-wrap {
+    width: 26px; height: 26px;
+    background: var(--today-green);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    margin-bottom: -1px;
+  }
+  .date-col.today .date-day { color: white; font-size: 12px; }
+  .date-col.today .date-dow { color: var(--today-green); font-weight: 600; }
+  .date-day-wrap {
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* GRID ROWS */
+  #grid-body {
+    flex: 1;
+    overflow-y: auto;
+  }
+  #grid-body::-webkit-scrollbar { width: 0; }
+
+  .grid-row {
+    display: flex;
+    align-items: center;
+    height: var(--row-h);
+    border-bottom: 1px solid #ebebea;
+  }
+  .grid-row:last-child { border-bottom: none; }
+
+  .grid-cell {
+    width: var(--cell-w);
+    height: calc(var(--row-h) - 6px);
+    flex-shrink: 0;
+    margin: 0 1px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    background: #ebebea;
+    position: relative;
+  }
+  .grid-cell:hover { filter: brightness(0.93); }
+  .grid-cell.completed {
+    /* color set via JS */
+  }
+  .grid-cell.today-col {
+    outline: 2px solid rgba(58,125,68,0.25);
+    outline-offset: -1px;
+  }
+
+  /* TOTALS ROW */
+  #totals-row {
+    height: 32px;
+    display: flex;
+    align-items: center;
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .total-cell {
+    width: var(--cell-w);
+    flex-shrink: 0;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin: 0 1px;
+  }
+  .total-cell.has-value { color: var(--text-primary); }
+
+  /* RIGHT STATS PANEL */
+  #stats-panel {
+    width: var(--stats-panel);
+    flex-shrink: 0;
+    border-left: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #stats-header {
+    height: var(--header-h);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .stats-col-head {
+    flex: 1;
+    text-align: center;
+    font-size: 9px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--text-muted);
+  }
+  #stats-body {
+    flex: 1;
+    overflow-y: auto;
+  }
+  #stats-body::-webkit-scrollbar { width: 0; }
+
+  .stats-row {
+    height: var(--row-h);
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid #ebebea;
+  }
+  .stats-row:last-child { border-bottom: none; }
+  .stat-val {
+    flex: 1;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .stat-val.streak { color: #e07b39; }
+  .stat-val.longest { color: #9b59b6; }
+  .stat-val.total { color: #2980b9; }
+
+  /* Stats footer spacing */
+  #stats-footer {
+    height: 32px;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+    flex-shrink: 0;
+  }
+
+  /* MODAL */
+  #modal-overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.3);
+    z-index: 1000;
+    align-items: center; justify-content: center;
+    backdrop-filter: blur(2px);
+  }
+  #modal-overlay.open { display: flex; }
+  #modal {
+    background: white;
+    border-radius: 12px;
+    width: 320px;
+    padding: 20px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+  }
+  #modal h3 {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 16px;
+  }
+  .modal-field { margin-bottom: 12px; }
+  .modal-field label {
+    display: block;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+  .modal-field input[type=text] {
+    width: 100%;
+    height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0 10px;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .modal-field input[type=text]:focus { border-color: var(--today-green); }
+  .color-picker {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .color-swatch {
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: border-color 0.15s, transform 0.1s;
+  }
+  .color-swatch:hover { transform: scale(1.1); }
+  .color-swatch.selected { border-color: #333; }
+  .modal-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+    justify-content: flex-end;
+  }
+  .btn-cancel {
+    height: 32px;
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .btn-cancel:hover { background: var(--bg); }
+  .btn-save {
+    height: 32px;
+    padding: 0 14px;
+    border: none;
+    border-radius: 6px;
+    background: var(--today-green);
+    color: white;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .btn-save:hover { background: #2d6436; }
+
+  /* Confirm delete */
+  #confirm-overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.3);
+    z-index: 1100;
+    align-items: center; justify-content: center;
+  }
+  #confirm-overlay.open { display: flex; }
+  #confirm-box {
+    background: white;
+    border-radius: 10px;
+    padding: 20px;
+    width: 280px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+  }
+  #confirm-box p { font-size: 13px; margin-bottom: 16px; }
+  .btn-delete {
+    height: 32px; padding: 0 14px;
+    border: none; border-radius: 6px;
+    background: #e74c3c; color: white;
+    cursor: pointer; font-size: 12px; font-weight: 500;
+  }
+
+  /* Scrollbar sync helper */
+  #scroll-sync {
+    overflow: hidden;
+    height: 0;
+  }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div id="topbar">
+  <span id="app-name">Habits</span>
+  <div id="topbar-controls">
+    <button class="nav-btn" id="btn-prev" title="Previous">&#8249;</button>
+    <button class="nav-btn" id="btn-next" title="Next">&#8250;</button>
+    <div class="toggle-wrap">
+      <div class="toggle" id="toggle" title="Toggle view"></div>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+
+  <!-- LEFT PANEL -->
+  <div id="left-panel">
+    <div id="left-header"><span>Habit</span></div>
+    <div id="habits-list"></div>
+    <div id="totals-label"><span>Daily Total</span></div>
+    <button id="add-habit-btn">
+      <span class="plus">+</span>
+      <span>New Habit</span>
+    </button>
+  </div>
+
+  <!-- CENTER GRID -->
+  <div id="center">
+    <div id="grid-scroll">
+      <div id="grid-inner">
+        <div id="date-header"></div>
+        <div id="grid-body"></div>
+        <div id="totals-row"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT STATS PANEL -->
+  <div id="stats-panel">
+    <div id="stats-header">
+      <div class="stats-col-head">Streak</div>
+      <div class="stats-col-head">Longest</div>
+      <div class="stats-col-head">Total</div>
+    </div>
+    <div id="stats-body"></div>
+    <div id="stats-footer"></div>
+  </div>
+
+</div>
+
+<!-- ADD/EDIT MODAL -->
+<div id="modal-overlay">
+  <div id="modal">
+    <h3 id="modal-title">New Habit</h3>
+    <div class="modal-field">
+      <label>Name</label>
+      <input type="text" id="habit-name-input" placeholder="e.g. Read 20 minutes" maxlength="40">
+    </div>
+    <div class="modal-field">
+      <label>Color</label>
+      <div class="color-picker" id="color-picker"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="modal-cancel">Cancel</button>
+      <button class="btn-save" id="modal-save">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- CONFIRM DELETE -->
+<div id="confirm-overlay">
+  <div id="confirm-box">
+    <p id="confirm-msg">Delete this habit and all its data?</p>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="confirm-cancel">Cancel</button>
+      <button class="btn-delete" id="confirm-delete">Delete</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// DATABASE (Dexie / IndexedDB)
+// ============================================================
+const db = new Dexie('HabitTrackerDB');
+db.version(1).stores({
+  habits: '++id, name, color, order',
+  logs: '++id, habitId, date, completed'
+});
+
+// ============================================================
+// COLORS
+// ============================================================
+const COLORS = [
+  '#e74c3c','#e67e22','#f1c40f','#2ecc71','#1abc9c',
+  '#3498db','#9b59b6','#e91e63','#795548','#607d8b',
+  '#ff5722','#4caf50','#00bcd4','#673ab7','#ff9800'
+];
+
+function hexToRgb(hex) {
+  const r = parseInt(hex.slice(1,3),16);
+  const g = parseInt(hex.slice(3,5),16);
+  const b = parseInt(hex.slice(5,7),16);
+  return {r,g,b};
+}
+function colorWithAlpha(hex, alpha) {
+  const {r,g,b} = hexToRgb(hex);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+function colorShades(hex) {
+  return [0.15, 0.35, 0.65, 1.0].map(a => colorWithAlpha(hex, a));
+}
+
+// ============================================================
+// STATE
+// ============================================================
+let habits = [];
+let logs = {}; // { "habitId_date": true }
+let viewOffset = 0; // days shifted
+let numCols = 35;
+let editingHabitId = null;
+let selectedColor = COLORS[3];
+let deleteHabitId = null;
+let showWeekends = true;
+
+function getDateStr(d) {
+  return d.toISOString().slice(0,10);
+}
+function today() { return new Date(); }
+
+function getVisibleDates() {
+  const dates = [];
+  const t = today();
+  // Center today roughly at col 28 from left
+  const startOffset = -(numCols - 8) + viewOffset;
+  for (let i = startOffset; i < startOffset + numCols; i++) {
+    const d = new Date(t);
+    d.setDate(d.getDate() + i);
+    dates.push(d);
+  }
+  return dates;
+}
+
+function logKey(habitId, dateStr) { return `${habitId}_${dateStr}`; }
+
+function isCompleted(habitId, dateStr) {
+  return !!logs[logKey(habitId, dateStr)];
+}
+
+// ============================================================
+// STREAK CALCULATION
+// ============================================================
+function computeStats(habitId) {
+  const t = today();
+  let streak = 0;
+  let longest = 0;
+  let total = 0;
+  let run = 0;
+  // Go back 365 days
+  const dates = [];
+  for (let i = 365; i >= 0; i--) {
+    const d = new Date(t);
+    d.setDate(d.getDate() - i);
+    dates.push(getDateStr(d));
+  }
+  for (const ds of dates) {
+    const done = isCompleted(habitId, ds);
+    if (done) {
+      total++;
+      run++;
+      longest = Math.max(longest, run);
+    } else {
+      run = 0;
+    }
+  }
+  // Current streak: count back from today
+  streak = 0;
+  for (let i = 0; i <= 365; i++) {
+    const d = new Date(t);
+    d.setDate(d.getDate() - i);
+    const ds = getDateStr(d);
+    if (isCompleted(habitId, ds)) {
+      streak++;
+    } else {
+      break;
+    }
+  }
+  return { streak, longest, total };
+}
+
+// ============================================================
+// RENDER
+// ============================================================
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+function render() {
+  const dates = getVisibleDates();
+  const todayStr = getDateStr(today());
+  renderDateHeader(dates, todayStr);
+  renderGrid(dates, todayStr);
+  renderTotals(dates, todayStr);
+  renderLeftPanel();
+  renderStats();
+}
+
+function renderDateHeader(dates, todayStr) {
+  const hdr = document.getElementById('date-header');
+  hdr.innerHTML = '';
+  for (const d of dates) {
+    const ds = getDateStr(d);
+    const isToday = ds === todayStr;
+    const col = document.createElement('div');
+    col.className = 'date-col' + (isToday ? ' today' : '');
+    const dayWrap = document.createElement('div');
+    dayWrap.className = 'date-day-wrap';
+    const dayEl = document.createElement('div');
+    dayEl.className = 'date-day';
+    dayEl.textContent = d.getDate();
+    dayWrap.appendChild(dayEl);
+    const monthEl = document.createElement('div');
+    monthEl.className = 'date-month';
+    monthEl.textContent = MONTHS[d.getMonth()];
+    const dowEl = document.createElement('div');
+    dowEl.className = 'date-dow';
+    dowEl.textContent = DAYS[d.getDay()];
+    col.appendChild(monthEl);
+    col.appendChild(dayWrap);
+    col.appendChild(dowEl);
+    hdr.appendChild(col);
+  }
+}
+
+function renderGrid(dates, todayStr) {
+  const body = document.getElementById('grid-body');
+  body.innerHTML = '';
+  for (const habit of habits) {
+    const row = document.createElement('div');
+    row.className = 'grid-row';
+    row.dataset.habitId = habit.id;
+    for (const d of dates) {
+      const ds = getDateStr(d);
+      const done = isCompleted(habit.id, ds);
+      const isToday = ds === todayStr;
+      const cell = document.createElement('div');
+      cell.className = 'grid-cell' + (done ? ' completed' : '') + (isToday ? ' today-col' : '');
+      cell.dataset.date = ds;
+      cell.dataset.habitId = habit.id;
+      if (done) {
+        cell.style.background = habit.color;
+      } else {
+        cell.style.background = '#ebebea';
+      }
+      cell.addEventListener('click', onCellClick);
+      row.appendChild(cell);
+    }
+    body.appendChild(row);
+  }
+}
+
+function renderTotals(dates, todayStr) {
+  const row = document.getElementById('totals-row');
+  row.innerHTML = '';
+  for (const d of dates) {
+    const ds = getDateStr(d);
+    let count = 0;
+    for (const h of habits) {
+      if (isCompleted(h.id, ds)) count++;
+    }
+    const cell = document.createElement('div');
+    cell.className = 'total-cell' + (count > 0 ? ' has-value' : '');
+    cell.textContent = count > 0 ? count : '';
+    row.appendChild(cell);
+  }
+}
+
+function renderLeftPanel() {
+  const list = document.getElementById('habits-list');
+  list.innerHTML = '';
+  for (const habit of habits) {
+    const shades = colorShades(habit.color);
+    const row = document.createElement('div');
+    row.className = 'habit-row-left';
+    row.dataset.id = habit.id;
+
+    const strip = document.createElement('div');
+    strip.className = 'color-strip';
+    for (const shade of shades) {
+      const seg = document.createElement('div');
+      seg.className = 'color-strip-seg';
+      seg.style.background = shade;
+      strip.appendChild(seg);
+    }
+
+    const name = document.createElement('div');
+    name.className = 'habit-name';
+    name.textContent = habit.name;
+
+    const actions = document.createElement('div');
+    actions.className = 'habit-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.className = 'hab-btn';
+    editBtn.title = 'Edit';
+    editBtn.innerHTML = '&#9998;';
+    editBtn.addEventListener('click', (e) => { e.stopPropagation(); openEditModal(habit.id); });
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'hab-btn';
+    delBtn.title = 'Delete';
+    delBtn.innerHTML = '&#10005;';
+    delBtn.style.color = '#e74c3c';
+    delBtn.addEventListener('click', (e) => { e.stopPropagation(); openDeleteConfirm(habit.id); });
+
+    actions.appendChild(editBtn);
+    actions.appendChild(delBtn);
+    row.appendChild(strip);
+    row.appendChild(name);
+    row.appendChild(actions);
+    list.appendChild(row);
+  }
+}
+
+function renderStats() {
+  const body = document.getElementById('stats-body');
+  body.innerHTML = '';
+  for (const habit of habits) {
+    const s = computeStats(habit.id);
+    const row = document.createElement('div');
+    row.className = 'stats-row';
+
+    const streak = document.createElement('div');
+    streak.className = 'stat-val streak';
+    streak.textContent = s.streak;
+
+    const longest = document.createElement('div');
+    longest.className = 'stat-val longest';
+    longest.textContent = s.longest;
+
+    const total = document.createElement('div');
+    total.className = 'stat-val total';
+    total.textContent = s.total;
+
+    row.appendChild(streak);
+    row.appendChild(longest);
+    row.appendChild(total);
+    body.appendChild(row);
+  }
+}
+
+// ============================================================
+// INTERACTIONS
+// ============================================================
+async function onCellClick(e) {
+  const cell = e.currentTarget;
+  const habitId = parseInt(cell.dataset.habitId);
+  const date = cell.dataset.date;
+  const key = logKey(habitId, date);
+  const habit = habits.find(h => h.id === habitId);
+
+  if (logs[key]) {
+    delete logs[key];
+    await db.logs.where({ habitId, date }).delete();
+    cell.classList.remove('completed');
+    cell.style.background = '#ebebea';
+  } else {
+    logs[key] = true;
+    await db.logs.add({ habitId, date, completed: true });
+    cell.classList.add('completed');
+    cell.style.background = habit.color;
+  }
+
+  // Update totals and stats without full re-render
+  renderTotals(getVisibleDates(), getDateStr(today()));
+  renderStats();
+}
+
+document.getElementById('btn-prev').addEventListener('click', () => {
+  viewOffset -= 7;
+  render();
+});
+document.getElementById('btn-next').addEventListener('click', () => {
+  viewOffset += 7;
+  render();
+});
+document.getElementById('toggle').addEventListener('click', function() {
+  this.classList.toggle('on');
+});
+
+// ============================================================
+// MODAL
+// ============================================================
+function buildColorPicker() {
+  const picker = document.getElementById('color-picker');
+  picker.innerHTML = '';
+  for (const c of COLORS) {
+    const sw = document.createElement('div');
+    sw.className = 'color-swatch' + (c === selectedColor ? ' selected' : '');
+    sw.style.background = c;
+    sw.dataset.color = c;
+    sw.addEventListener('click', () => {
+      selectedColor = c;
+      document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('selected'));
+      sw.classList.add('selected');
+    });
+    picker.appendChild(sw);
+  }
+}
+
+function openAddModal() {
+  editingHabitId = null;
+  selectedColor = COLORS[Math.floor(Math.random() * COLORS.length)];
+  document.getElementById('modal-title').textContent = 'New Habit';
+  document.getElementById('habit-name-input').value = '';
+  buildColorPicker();
+  document.getElementById('modal-overlay').classList.add('open');
+  document.getElementById('habit-name-input').focus();
+}
+
+function openEditModal(id) {
+  const habit = habits.find(h => h.id === id);
+  if (!habit) return;
+  editingHabitId = id;
+  selectedColor = habit.color;
+  document.getElementById('modal-title').textContent = 'Edit Habit';
+  document.getElementById('habit-name-input').value = habit.name;
+  buildColorPicker();
+  document.getElementById('modal-overlay').classList.add('open');
+  document.getElementById('habit-name-input').focus();
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('open');
+  editingHabitId = null;
+}
+
+document.getElementById('add-habit-btn').addEventListener('click', openAddModal);
+document.getElementById('modal-cancel').addEventListener('click', closeModal);
+document.getElementById('modal-overlay').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeModal();
+});
+
+document.getElementById('modal-save').addEventListener('click', async () => {
+  const name = document.getElementById('habit-name-input').value.trim();
+  if (!name) { document.getElementById('habit-name-input').focus(); return; }
+
+  if (editingHabitId) {
+    await db.habits.update(editingHabitId, { name, color: selectedColor });
+    const h = habits.find(h => h.id === editingHabitId);
+    if (h) { h.name = name; h.color = selectedColor; }
+  } else {
+    const id = await db.habits.add({ name, color: selectedColor, order: habits.length });
+    habits.push({ id, name, color: selectedColor, order: habits.length - 1 });
+  }
+  closeModal();
+  render();
+});
+
+document.getElementById('habit-name-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('modal-save').click();
+  if (e.key === 'Escape') closeModal();
+});
+
+// ============================================================
+// DELETE CONFIRM
+// ============================================================
+function openDeleteConfirm(id) {
+  const habit = habits.find(h => h.id === id);
+  if (!habit) return;
+  deleteHabitId = id;
+  document.getElementById('confirm-msg').textContent = `Delete "${habit.name}" and all its data?`;
+  document.getElementById('confirm-overlay').classList.add('open');
+}
+document.getElementById('confirm-cancel').addEventListener('click', () => {
+  document.getElementById('confirm-overlay').classList.remove('open');
+  deleteHabitId = null;
+});
+document.getElementById('confirm-delete').addEventListener('click', async () => {
+  if (deleteHabitId == null) return;
+  await db.logs.where({ habitId: deleteHabitId }).delete();
+  await db.habits.delete(deleteHabitId);
+  habits = habits.filter(h => h.id !== deleteHabitId);
+  // Remove from logs cache
+  Object.keys(logs).forEach(k => {
+    if (k.startsWith(deleteHabitId + '_')) delete logs[k];
+  });
+  document.getElementById('confirm-overlay').classList.remove('open');
+  deleteHabitId = null;
+  render();
+});
+document.getElementById('confirm-overlay').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) {
+    document.getElementById('confirm-overlay').classList.remove('open');
+    deleteHabitId = null;
+  }
+});
+
+// ============================================================
+// SYNC SCROLL between grid-body and habits-list / stats-body
+// ============================================================
+const gridBody = document.getElementById('grid-body');
+const habitsList = document.getElementById('habits-list');
+const statsBody = document.getElementById('stats-body');
+
+gridBody.addEventListener('scroll', () => {
+  habitsList.scrollTop = gridBody.scrollTop;
+  statsBody.scrollTop = gridBody.scrollTop;
+});
+habitsList.addEventListener('scroll', () => {
+  gridBody.scrollTop = habitsList.scrollTop;
+  statsBody.scrollTop = habitsList.scrollTop;
+});
+
+// ============================================================
+// CALC NUM COLS based on viewport
+// ============================================================
+function calcNumCols() {
+  const w = document.getElementById('center').offsetWidth;
+  numCols = Math.max(14, Math.floor(w / 54));
+}
+
+// ============================================================
+// INIT
+// ============================================================
+async function init() {
+  // Load habits
+  const dbHabits = await db.habits.orderBy('order').toArray();
+  if (dbHabits.length === 0) {
+    // Seed with sample habits
+    const samples = [
+      { name: 'Morning Walk', color: '#2ecc71', order: 0 },
+      { name: 'Read 20 min', color: '#3498db', order: 1 },
+      { name: 'Meditate', color: '#9b59b6', order: 2 },
+      { name: 'No Sugar', color: '#e74c3c', order: 3 },
+      { name: 'Journal', color: '#e67e22', order: 4 },
+    ];
+    for (const s of samples) {
+      const id = await db.habits.add(s);
+      habits.push({ ...s, id });
+    }
+    // Seed some random completions
+    const t = today();
+    for (const h of habits) {
+      for (let i = 0; i < 30; i++) {
+        if (Math.random() > 0.4) {
+          const d = new Date(t);
+          d.setDate(d.getDate() - i);
+          const ds = getDateStr(d);
+          await db.logs.add({ habitId: h.id, date: ds, completed: true });
+          logs[logKey(h.id, ds)] = true;
+        }
+      }
+    }
+  } else {
+    habits = dbHabits;
+    // Load all logs
+    const allLogs = await db.logs.toArray();
+    for (const l of allLogs) {
+      logs[logKey(l.habitId, l.date)] = true;
+    }
+  }
+
+  calcNumCols();
+  render();
+
+  // Scroll grid to show today (~80% from left)
+  setTimeout(() => {
+    const gridScroll = document.getElementById('grid-scroll');
+    const todayIdx = numCols - 8;
+    const scrollTo = Math.max(0, todayIdx * 54 - gridScroll.offsetWidth * 0.7);
+    gridScroll.scrollLeft = 0; // start from beginning, today is visible
+  }, 50);
+}
+
+window.addEventListener('resize', () => {
+  calcNumCols();
+  render();
+});
+
+init();
+</script>
+</body>
+</html>
